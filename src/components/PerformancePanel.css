@@ -110,6 +110,53 @@
   align-items: start;
 }
 
+.hardware-card {
+  background: #fff;
+  border: 1px solid #d9e0e7;
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.hardware-card h4 {
+  margin: 0 0 10px;
+}
+
+.hw-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 14px;
+}
+
+.hw-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #5f6b7a;
+  margin-bottom: 2px;
+}
+
+.hw-hints {
+  margin-top: 14px;
+  border-top: 1px solid #eef1f4;
+  padding-top: 10px;
+}
+
+.hw-hints ul {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+.hw-hints li {
+  margin-bottom: 6px;
+}
+
+.perf-side {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
 .perf-procs {
   background: #fff;
   border: 1px solid #d9e0e7;
@@ -158,6 +205,69 @@
   border: 1px solid #d9e0e7;
   border-radius: 6px;
   resize: vertical;
+}
+
+.chat-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 10px;
+  max-height: 420px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.chat-msg pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  font-size: 0.9rem;
+  margin: 4px 0 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: #f1f5f9;
+}
+
+.chat-assistant pre { background: #eef6ff; }
+
+.chat-role {
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #5f6b7a;
+}
+
+.chat-input {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.chat-input textarea {
+  font: inherit;
+  padding: 6px 8px;
+  border: 1px solid #d9e0e7;
+  border-radius: 6px;
+  resize: vertical;
+}
+
+.chat-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.btn-secondary {
+  padding: 7px 14px;
+  border: 1px solid #d9e0e7;
+  border-radius: 6px;
+  background: #fff;
+  color: #1f2933;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 @media (max-width: 768px) {

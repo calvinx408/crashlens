@@ -115,6 +115,59 @@ ConvertTo-Json -InputObject @($list) -Depth 4 -Compress
   }));
 }
 
+// ---------- Hardware inventory (read once, cached) ----------
+
+let systemInfoCache = null;
+
+async function getSystemInfo() {
+  if (systemInfoCache) return systemInfoCache;
+  const script = `
+$ErrorActionPreference = 'SilentlyContinue'
+$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+$cs = Get-CimInstance Win32_ComputerSystem
+$arr = Get-CimInstance Win32_PhysicalMemoryArray | Select-Object -First 1
+$sticks = @(Get-CimInstance Win32_PhysicalMemory | ForEach-Object {
+  [pscustomobject]@{
+    gb = [math]::Round([double]$_.Capacity / 1GB, 0)
+    speed = [int]$_.ConfiguredClockSpeed
+    maxSpeed = [int]$_.Speed
+    memType = [int]$_.SMBIOSMemoryType
+    part = [string]$_.PartNumber
+  }
+})
+$gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object {
+  [pscustomobject]@{ name = [string]$_.Name; vramGB = [math]::Round([double]$_.AdapterRAM / 1GB, 1) }
+})
+$disks = @(Get-CimInstance Win32_DiskDrive | ForEach-Object {
+  [pscustomobject]@{ model = [string]$_.Model; sizeGB = [math]::Round([double]$_.Size / 1GB, 0) }
+})
+$info = [pscustomobject]@{
+  cpu = [pscustomobject]@{
+    name = ([string]$cpu.Name).Trim()
+    cores = [int]$cpu.NumberOfCores
+    threads = [int]$cpu.NumberOfLogicalProcessors
+    maxMHz = [int]$cpu.MaxClockSpeed
+  }
+  memory = [pscustomobject]@{
+    totalGB = [math]::Round([double]$cs.TotalPhysicalMemory / 1GB, 1)
+    slotsTotal = [int]$arr.MemoryDevices
+    maxGB = [math]::Round([double]$arr.MaxCapacity / 1MB, 0)
+    sticks = $sticks
+  }
+  gpus = $gpus
+  disks = $disks
+  computer = ("$($cs.Manufacturer) $($cs.Model)").Trim()
+}
+ConvertTo-Json -InputObject $info -Depth 6 -Compress
+`;
+  const out = (await runPowerShell(script)).trim();
+  const info = JSON.parse(out);
+  const memTypes = { 20: 'DDR', 21: 'DDR2', 24: 'DDR3', 26: 'DDR4', 34: 'DDR5' };
+  info.memory.sticks = (info.memory.sticks || []).map((s) => ({ ...s, type: memTypes[s.memType] || 'unknown' }));
+  systemInfoCache = info;
+  return info;
+}
+
 // ---------- Ollama ----------
 
 function buildPrompt(event) {
@@ -144,7 +197,11 @@ function analyzeWithOllama(event) {
   return askOllama(buildPrompt(event));
 }
 
-async function askOllama(prompt) {
+function askOllama(prompt) {
+  return askOllamaMessages([{ role: 'user', content: prompt }]);
+}
+
+async function askOllamaMessages(messages) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 180_000);
   try {
@@ -153,7 +210,7 @@ async function askOllama(prompt) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         model: OLLAMA_MODEL,
-        messages: [{ role: 'user', content: prompt }],
+        messages,
         stream: false,
         think: false,
         options: { temperature: 0.2 },
@@ -195,7 +252,9 @@ ${line('Network throughput (MB/s)', 'netMBps', ' MB/s')}
 
 Processes most often using CPU:
 ${procs}
-${note ? `\nUser's note: ${note.slice(0, 500)}\n` : ''}
+
+${memoryLines(summary)}
+${note ?`\nUser's note: ${note.slice(0, 500)}\n` : ''}
 Answer using exactly these headings:
 1. Likely bottleneck: CPU, memory, disk, network, or none obvious. One sentence on why, citing the numbers.
 2. Top suspects: up to 3 bullets, citing process names or numbers from the data above.
@@ -203,6 +262,48 @@ Answer using exactly these headings:
 4. What the data cannot tell you: one or two sentences.
 
 Be concise.`;
+}
+
+function memoryLines(summary) {
+  const list = (summary.topMemory || [])
+    .map((p) => `  - ${p.name}: avg ${p.avgMB} MB, now ${p.latestMB} MB`)
+    .join('\n');
+  return `Programs using the most memory (RAM):\n${list || '  - (no memory data)'}`;
+}
+
+function describeSummary(summary) {
+  const s = summary.stats;
+  const line = (label, key, unit) =>
+    `- ${label}: latest ${s[key].latest}${unit}, average ${s[key].avg}${unit}, peak ${s[key].max}${unit}`;
+  const procs = (summary.topProcesses || [])
+    .map((p) => `  - ${p.name}: avg ${p.avgCpuPct}% of total CPU, near the top in ${p.appearances} samples`)
+    .join('\n') || '  - (no process data)';
+  return `Performance over the last ${summary.windowMinutes} minutes (${summary.sampleCount} samples):
+${line('CPU use (%)', 'cpuPct', '%')}
+${line('Memory in use (%)', 'memUsedPct', '%')}
+${line('Memory available (MB)', 'memAvailMB', ' MB')}
+${line('Disk busy (%)', 'diskBusyPct', '%')}
+${line('Disk throughput (MB/s)', 'diskMBps', ' MB/s')}
+${line('Network throughput (MB/s)', 'netMBps', ' MB/s')}
+
+Processes most often using CPU:
+${procs}
+
+${memoryLines(summary)}`;
+}
+
+function chatSystemPrompt(summary) {
+  return `You are a Windows performance troubleshooting assistant having a follow-up conversation with a user whose PC is slow.
+Use only the data below and what the user tells you. Do not invent measurements.
+
+${describeSummary(summary)}
+
+How to reply:
+- Start with a direct answer or update in one or two sentences.
+- If the data is not enough to be sure, ask at most two specific questions that would narrow the cause. Good questions ask about timing (when it happens, at startup or during a task), which app was open, Task Manager numbers, or whether it happens after a restart.
+- If you have enough to conclude, say so and give one or two safe, reversible next steps.
+- Never suggest deleting system files, editing the registry without a backup, or disabling security features.
+- Keep replies short. Use plain language.`;
 }
 
 // ---------- HTTP server ----------
@@ -260,6 +361,39 @@ const server = http.createServer(async (req, res) => {
           error: `Could not reach Ollama at ${OLLAMA_URL}. Is it running? (${reason})`,
           summary,
         });
+      }
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/system') {
+      try {
+        return send(res, 200, await getSystemInfo());
+      } catch (err) {
+        return send(res, 500, { error: `Could not read hardware info (${err.message})` });
+      }
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/troubleshoot/chat') {
+      const body = await readBody(req, 256 * 1024);
+      const summary = body.summary;
+      if (!summary || !summary.stats || !summary.windowMinutes) {
+        return send(res, 400, { error: 'Missing performance summary. Run "Troubleshoot slowness" first.' });
+      }
+      const history = (Array.isArray(body.messages) ? body.messages : [])
+        .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string')
+        .slice(-20)
+        .map((m) => ({ role: m.role, content: m.content.slice(0, 2000) }));
+      if (history.length === 0 || history[history.length - 1].role !== 'user') {
+        return send(res, 400, { error: 'Send a question first.' });
+      }
+      try {
+        const reply = await askOllamaMessages([
+          { role: 'system', content: chatSystemPrompt(summary) },
+          ...history,
+        ]);
+        return send(res, 200, { reply, model: OLLAMA_MODEL });
+      } catch (err) {
+        const reason = err.name === 'AbortError' ? 'Ollama took too long to answer' : err.message;
+        return send(res, 502, { error: `Could not reach Ollama at ${OLLAMA_URL}. Is it running? (${reason})` });
       }
     }
 

@@ -36,6 +36,7 @@ export interface PerfSample {
   diskMBps: number;
   netMBps: number;
   topCpu: { name: string; cpuPct: number }[];
+  topMem?: { name: string; memMB: number; count: number }[];
 }
 
 export interface PerfSummary {
@@ -43,6 +44,7 @@ export interface PerfSummary {
   sampleCount: number;
   stats: Record<string, { avg: number; max: number; latest: number }>;
   topProcesses: { name: string; appearances: number; avgCpuPct: number }[];
+  topMemory?: { name: string; avgMB: number; latestMB: number }[];
 }
 
 export async function fetchMetrics(minutes: number): Promise<{ samples: PerfSample[]; status: { running: boolean; lastError: string | null; collected: number } }> {
@@ -56,6 +58,43 @@ export async function troubleshootSlowness(note: string): Promise<{ analysis: st
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ note }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error || `Request failed (${res.status})`);
+  }
+  return res.json();
+}
+
+export interface SystemInfo {
+  computer: string;
+  cpu: { name: string; cores: number; threads: number; maxMHz: number };
+  memory: {
+    totalGB: number;
+    slotsTotal: number;
+    maxGB: number;
+    sticks: { gb: number; speed: number; maxSpeed: number; type: string; part: string }[];
+  };
+  gpus: { name: string; vramGB: number }[];
+  disks: { model: string; sizeGB: number }[];
+}
+
+export async function fetchSystemInfo(): Promise<SystemInfo> {
+  const res = await fetch('/api/system');
+  if (!res.ok) throw new Error(await readError(res));
+  return res.json();
+}
+
+export interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export async function askFollowUp(summary: PerfSummary, messages: ChatMessage[]): Promise<{ reply: string; model: string }> {
+  const res = await fetch('/api/troubleshoot/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ summary, messages }),
   });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));

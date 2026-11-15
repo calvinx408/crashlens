@@ -54,6 +54,13 @@ while ($true) {
   $top = @($procs.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 5 | ForEach-Object {
     [pscustomobject]@{ name = [string]$_.Key; cpuPct = [math]::Round($_.Value / $cores, 1) }
   })
+  $memTop = @(Get-Process -ErrorAction SilentlyContinue | Group-Object ProcessName | ForEach-Object {
+    [pscustomobject]@{
+      name = [string]$_.Name
+      memMB = [math]::Round((($_.Group | Measure-Object WorkingSet64 -Sum).Sum) / 1MB, 0)
+      count = [int]$_.Count
+    }
+  } | Sort-Object memMB -Descending | Select-Object -First 8)
   $obj = [pscustomobject]@{
     t = (Get-Date).ToString('o')
     cpuPct = [math]::Round($cpu, 1)
@@ -63,6 +70,7 @@ while ($true) {
     diskMBps = [math]::Round($diskBps / 1MB, 2)
     netMBps = [math]::Round($netBps / 1MB, 2)
     topCpu = $top
+    topMem = $memTop
   }
   Write-Output (ConvertTo-Json -InputObject $obj -Depth 4 -Compress)
   Start-Sleep -Seconds ${SAMPLE_SECONDS}
@@ -156,7 +164,21 @@ function summarize(minutes) {
     .map(([name, c]) => ({ name, appearances: c.appearances, avgCpuPct: round(c.cpuSum / c.appearances) }))
     .sort((a, b) => b.avgCpuPct - a.avgCpuPct)
     .slice(0, 6);
-  return { windowMinutes: minutes, sampleCount: list.length, stats, topProcesses };
+  // Which programs hold the most memory, averaged over the window and as of the latest sample
+  const memTotals = {};
+  for (const s of list) {
+    for (const p of s.topMem || []) {
+      memTotals[p.name] = (memTotals[p.name] || 0) + p.memMB;
+    }
+  }
+  const latestMem = {};
+  for (const p of list[list.length - 1].topMem || []) latestMem[p.name] = p.memMB;
+  const topMemory = Object.entries(memTotals)
+    .map(([name, total]) => ({ name, avgMB: Math.round(total / list.length), latestMB: latestMem[name] || 0 }))
+    .sort((a, b) => b.avgMB - a.avgMB)
+    .slice(0, 6);
+
+  return { windowMinutes: minutes, sampleCount: list.length, stats, topProcesses, topMemory };
 }
 
 function round(n) {
