@@ -14,3 +14,6 @@ build/
 Thumbs.db
 .vscode/
 .idea/
+
+# desktop build output (CrashLens.exe)
+dist/

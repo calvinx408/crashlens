@@ -28,37 +28,38 @@ an Ollama analysis of the slowdown.
 - **One-click AI help.** "Explain with Ollama" describes a single event, and "Troubleshoot slowness"
   looks at the last 5 minutes of numbers and suspects a bottleneck.
 - **Private by design.** No cloud service, no account, no telemetry. The AI model runs on your PC.
-- **Starts with Windows.** Once set up, it's already running when you want to look at it.
 
 ## Requirements
 
 - Windows 10 or 11
-- [Node.js](https://nodejs.org) (LTS version)
 - [Ollama](https://ollama.com) running locally, with at least one model pulled, for example:
   ```
   ollama pull qwen3-coder:30b
   ```
   A smaller model such as `qwen2.5vl:7b` also works. Use `OLLAMA_MODEL` to pick one (see below).
+- [Node.js](https://nodejs.org) (LTS version), only if you want to run from source or build the exe.
+  The downloaded `CrashLens.exe` doesn't need it.
 
 ## Quick start
 
-1. Download or clone this project.
-2. Double-click **`start.bat`**. The first run installs dependencies, which takes a minute.
-3. Two windows open (the API and the UI), and your browser opens http://localhost:3000.
+1. Download `CrashLens.exe` from the [latest release](https://github.com/calvinx408/crashlens/releases/latest).
+2. Double-click it. No install needed.
 
-Close the two **CrashLens** windows to stop it.
+The app opens in its own window and starts its own backend, so there are no terminal windows
+or browser tabs to manage.
 
-## Start automatically at login
+The exe is not code-signed, so Windows SmartScreen may show a warning the first time. Choose
+**More info** → **Run anyway**.
 
-The app can start quietly when you sign in to Windows, with no windows or browser tab.
+## Run from source
 
-- Run `start.bat --quiet` once to test it. It launches minimized, with no browser.
-- To enable it at login, create a shortcut to `start.bat` with the argument `--quiet` in
-  your Startup folder. Press `Win + R`, type `shell:startup`, and put the shortcut there.
-  (The setup for this project already created one, named `CrashLens.lnk`.)
-- To disable it, delete that shortcut from the Startup folder.
+```
+npm install
+npm run desktop
+```
 
-Note: this starts at **sign-in**, not at the very first power-on before you log in.
+`npm run desktop` opens the same app from the source code. To build `dist\CrashLens.exe` yourself,
+run `npm run dist`.
 
 ## Configuration
 
@@ -73,8 +74,9 @@ Set these environment variables before starting, if you need to change the defau
 ## How it works
 
 ```
-Browser (React, port 3000)
-   │  /api/*  (forwarded by the dev server)
+CrashLens window (Electron)
+   │  loads the UI from a local server on a free port
+   │  /api/* requests are forwarded to the backend
    ▼
 Backend (Node.js, port 4000, 127.0.0.1 only)
    ├─ Event logs      ── PowerShell Get-WinEvent
@@ -94,34 +96,43 @@ Backend (Node.js, port 4000, 127.0.0.1 only)
 
 ## Troubleshooting
 
-- **Events show "Showing demo data".** The backend isn't running or can't be reached. Start it with
-  `npm run server`, then click **Refresh**.
-- **Security log fails.** Reading the Security log usually requires an administrator. Start
-  `start.bat` from an administrator terminal to read it.
+- **Events show "Showing demo data".** The backend isn't reachable. Close CrashLens completely,
+  then open it again.
+- **Security log fails.** Reading the Security log usually requires an administrator. Right-click
+  `CrashLens.exe` and choose **Run as administrator**.
 - **"Could not reach Ollama".** Start Ollama and make sure the model in `OLLAMA_MODEL` is pulled.
-- **Port already in use.** Another copy is still running. Close its windows, or end the process
-  using ports 3000 or 4000.
-- **Performance tab says data isn't available.** Wait about 10 seconds after the backend starts.
+- **CrashLens won't start, or says port 4000 is in use.** Another program, or another copy of
+  CrashLens, is using the backend port. Close it, or set `PORT` to a different number.
+- **Performance tab says data isn't available.** Wait about 10 seconds after the app starts.
   The sampler needs a few samples before the charts fill in.
 
 ## Development
 
 ```
-npm run server   # backend API on port 4000
-npm start        # web UI on port 3000
-npm run build    # production build into build/
+npm run desktop  # run the Electron desktop app from source
+npm run build    # production build of the UI into build/
+npm run dist     # build dist/CrashLens.exe (runs the production build first)
 ```
 
 Project layout:
 
 ```
+electron/main.js       desktop app: starts the backend, serves build/, opens the window
 server/index.js        API routes, event logs, Ollama calls
 server/metrics.js      background performance sampler
 src/App.tsx            layout, tabs, data loading
 src/components/        event list, event detail, filters, performance charts
 src/knownEvents.ts     plain-language titles for common event IDs and crash detection
-start.bat              one-click launcher (use --quiet for login startup)
+.github/workflows/     CI: builds CrashLens.exe and publishes a release on every merge to main
+docs/releasing.md      how releases work
 ```
+
+## Releases
+
+Every push to `main` (including a merged pull request) runs the **Release** workflow. It builds
+`CrashLens.exe` on Windows and publishes it as a GitHub Release tagged `v<version>-build.<run number>`,
+with release notes generated from the commits since the last release. Details are in
+[docs/releasing.md](docs/releasing.md).
 
 ## Contributing
 

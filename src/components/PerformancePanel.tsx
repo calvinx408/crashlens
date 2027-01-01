@@ -109,7 +109,7 @@ const PerformancePanel: React.FC = () => {
         <div className="perf-error">
           Performance data is not available: {pollError}
           <br />
-          Make sure the backend is running (<code>npm run server</code>).
+          Restart CrashLens if this keeps happening.
         </div>
       </div>
     );

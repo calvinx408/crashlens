@@ -2,13 +2,13 @@
   "name": "crashlens",
   "version": "1.0.0",
   "description": "A UI for debugging Windows events",
-  "main": "index.js",
+  "main": "electron/main.js",
   "scripts": {
-    "server": "node server/index.js",
-    "start": "react-scripts start",
     "build": "react-scripts build",
     "test": "react-scripts test",
-    "eject": "react-scripts eject"
+    "eject": "react-scripts eject",
+    "desktop": "electron .",
+    "dist": "npm run build && electron-builder --win portable"
   },
   "dependencies": {
     "@types/react": "^18.2.0",
@@ -23,9 +23,10 @@
   "devDependencies": {
     "@typescript-eslint/eslint-plugin": "^5.57.0",
     "@typescript-eslint/parser": "^5.57.0",
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
     "eslint": "^8.37.0",
-    "eslint-plugin-react": "^7.32.0",
-    "http-proxy-middleware": "^2.0.11"
+    "eslint-plugin-react": "^7.32.0"
   },
   "browserslist": {
     "production": [
@@ -38,5 +39,32 @@
       "last 1 firefox version",
       "last 1 safari version"
     ]
+  },
+  "build": {
+    "extends": null,
+    "appId": "com.crashlens.app",
+    "productName": "CrashLens",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "electron/**/*",
+      "server/**/*",
+      "build/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "portable": {
+      "artifactName": "CrashLens.exe"
+    }
   }
 }

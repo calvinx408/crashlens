@@ -230,7 +230,7 @@ async function askOllamaMessages(messages) {
 
 // ---------- Slowness troubleshooting ----------
 
-function buildSlownessPrompt(summary, note) {
+function buildSlownessPrompt(summary, note, hw) {
   const s = summary.stats;
   const line = (label, key, unit) =>
     `- ${label}: latest ${s[key].latest}${unit}, average ${s[key].avg}${unit}, peak ${s[key].max}${unit}`;
@@ -254,6 +254,10 @@ Processes most often using CPU:
 ${procs}
 
 ${memoryLines(summary)}
+
+${hardwareLines(hw)}
+
+${verdictLines(summary, hw)}
 ${note ?`\nUser's note: ${note.slice(0, 500)}\n` : ''}
 Answer using exactly these headings:
 1. Likely bottleneck: CPU, memory, disk, network, or none obvious. One sentence on why, citing the numbers.
@@ -292,14 +296,69 @@ ${procs}
 ${memoryLines(summary)}`;
 }
 
-function chatSystemPrompt(summary) {
+function hardwareLines(sys) {
+  if (!sys) return 'Hardware: not available';
+  const sticks = sys.memory.sticks || [];
+  const stickText = sticks.map((s) => `${s.gb} GB ${s.type} @ ${s.speed} MHz`).join(' + ') || 'unknown';
+  const gpus = (sys.gpus || []).map((g) => g.name).join(', ') || 'unknown';
+  const disks = (sys.disks || []).map((d) => `${d.model} (${d.sizeGB} GB)`).join(', ') || 'unknown';
+  return `Hardware:
+- CPU: ${sys.cpu.name}, ${sys.cpu.cores} cores / ${sys.cpu.threads} threads
+- RAM: ${sys.memory.totalGB} GB installed (${stickText}), ${sticks.length} of ${sys.memory.slotsTotal} slots used, motherboard maximum ${sys.memory.maxGB} GB
+- Graphics: ${gpus}
+- Disks: ${disks}`;
+}
+
+// Plain verdicts computed in code, so the model reports them instead of guessing.
+function verdictLines(summary, hw) {
+  const st = summary.stats;
+  const mins = summary.windowMinutes;
+  const lines = [];
+  if (hw && hw.memory) {
+    const ram = hw.memory.totalGB;
+    const peak = st.memUsedPct.max;
+    lines.push(
+      peak >= 85
+        ? `- RAM: memory peaked at ${peak}% of ${ram} GB in the last ${mins} minutes. RAM IS a bottleneck. More RAM is likely to help.`
+        : `- RAM: memory peaked at ${peak}% of ${ram} GB in the last ${mins} minutes. RAM is NOT a bottleneck. Adding RAM will not noticeably improve speed for this workload.`
+    );
+  }
+  const cpuAvg = st.cpuPct.avg;
+  lines.push(
+    cpuAvg >= 60
+      ? `- CPU: busy ${cpuAvg}% on average. CPU IS a bottleneck. A faster CPU may help.`
+      : `- CPU: average ${cpuAvg}%, peak ${st.cpuPct.max}%. CPU is NOT the main bottleneck.`
+  );
+  const diskAvg = st.diskBusyPct.avg;
+  lines.push(
+    diskAvg >= 40
+      ? `- Disk: busy ${diskAvg}% on average. Disk MAY be a bottleneck.`
+      : `- Disk: average busy ${diskAvg}%. Disk is NOT the main bottleneck.`
+  );
+  return `Computed verdicts (state these as they are, do not contradict them):\n${lines.join('\n')}`;
+}
+
+async function hardwareOrNull() {
+  try {
+    return await getSystemInfo();
+  } catch {
+    return null;
+  }
+}
+
+function chatSystemPrompt(summary, hw) {
   return `You are a Windows performance troubleshooting assistant having a follow-up conversation with a user whose PC is slow.
 Use only the data below and what the user tells you. Do not invent measurements.
 
 ${describeSummary(summary)}
 
+${hardwareLines(hw)}
+
+${verdictLines(summary, hw)}
+
 How to reply:
 - Start with a direct answer or update in one or two sentences.
+- Questions about buying or upgrading hardware are in scope. For example, "would more RAM help?" Answer from the peak and average numbers and the hardware above. Say clearly whether the upgrade would help and why. If the peak usage is well below the limit, say the upgrade would not help much. Name what would help instead. Do not quote prices or claim specific products are available.
 - If the data is not enough to be sure, ask at most two specific questions that would narrow the cause. Good questions ask about timing (when it happens, at startup or during a task), which app was open, Task Manager numbers, or whether it happens after a restart.
 - If you have enough to conclude, say so and give one or two safe, reversible next steps.
 - Never suggest deleting system files, editing the registry without a backup, or disabling security features.
@@ -353,7 +412,8 @@ const server = http.createServer(async (req, res) => {
         });
       }
       try {
-        const analysis = await askOllama(buildSlownessPrompt(summary, typeof body.note === 'string' ? body.note : ''));
+        const hw = await hardwareOrNull();
+        const analysis = await askOllama(buildSlownessPrompt(summary, typeof body.note === 'string' ? body.note : '', hw));
         return send(res, 200, { analysis, model: OLLAMA_MODEL, summary });
       } catch (err) {
         const reason = err.name === 'AbortError' ? 'Ollama took too long to answer' : err.message;
@@ -386,8 +446,9 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { error: 'Send a question first.' });
       }
       try {
+        const hw = await hardwareOrNull();
         const reply = await askOllamaMessages([
-          { role: 'system', content: chatSystemPrompt(summary) },
+          { role: 'system', content: chatSystemPrompt(summary, hw) },
           ...history,
         ]);
         return send(res, 200, { reply, model: OLLAMA_MODEL });

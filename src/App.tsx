@@ -16,7 +16,7 @@ interface Filters {
   searchQuery?: string;
 }
 
-// Demo data, used only when the backend (npm run server) is not running
+// Demo data, used only when the backend is not reachable
 const MOCK_EVENTS: Event[] = [
   {
     id: 'mock-1', source: 'Microsoft-Windows-Kernel-Power', level: 'Critical', eventID: 41,
