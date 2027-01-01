@@ -108,6 +108,7 @@ function createWindow() {
     minWidth: 900,
     minHeight: 600,
     title: 'CrashLens',
+    icon: path.join(__dirname, '..', 'assets', 'icon.png'),
     autoHideMenuBar: true,
     backgroundColor: '#ffffff',
     webPreferences: {

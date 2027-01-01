@@ -45,12 +45,14 @@
     "appId": "com.crashlens.app",
     "productName": "CrashLens",
     "directories": {
-      "output": "dist"
+      "output": "dist",
+      "buildResources": "assets"
     },
     "files": [
       "electron/**/*",
       "server/**/*",
       "build/**/*",
+      "assets/icon.png",
       "package.json"
     ],
     "win": {
@@ -61,7 +63,8 @@
             "x64"
           ]
         }
-      ]
+      ],
+      "icon": "assets/icon.ico"
     },
     "portable": {
       "artifactName": "CrashLens.exe"
