@@ -1,5 +1,7 @@
 # CrashLens
 
+[![Release](https://github.com/calvinx408/crashlens/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/calvinx408/crashlens/actions/workflows/release.yml)
+
 A local, readable dashboard for figuring out why your Windows PC crashed, froze, or got slow.
 It reads your real Windows event logs and live performance counters, explains them in plain
 language, and can ask a local AI model (through [Ollama](https://ollama.com)) to walk you through
